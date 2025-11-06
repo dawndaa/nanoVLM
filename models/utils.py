@@ -3,6 +3,8 @@ import torch
 
 # Used to check our models performance on multiple choice tasks. This can also be done in a more involved way with e.g. LLM-as-a-judge
 def check_multiple_choice_with_regex(model_outputs, correct_answers):
+    """Detect whether generated answers contain the correct multiple-choice option."""
+
     results = []
     for model_output, correct_answer in zip(model_outputs, correct_answers):
         # Strip any trailing newlines and convert to uppercase
@@ -25,9 +27,8 @@ def check_multiple_choice_with_regex(model_outputs, correct_answers):
 
 
 def top_k_top_p_filtering(logits, top_k=0, top_p=1.0, filter_value=-float('Inf')):
-    """
-    Apply top-k and/or nucleus (top-p) filtering to logits.
-    """
+    """Apply top-k and/or nucleus (top-p) filtering to logits before sampling."""
+
     top_k = min(top_k, logits.size(-1))  # Safety
 
     if top_k > 0:

@@ -1,4 +1,5 @@
 import argparse
+
 import torch
 from PIL import Image
 
@@ -11,6 +12,8 @@ from data.processors import get_tokenizer, get_image_processor, get_image_string
 
 
 def parse_args():
+    """Parse command-line options for interactive nanoVLM generation."""
+
     parser = argparse.ArgumentParser(
         description="Generate text from an image with nanoVLM")
     parser.add_argument(
@@ -35,6 +38,8 @@ def parse_args():
 
 
 def main():
+    """Load a checkpoint and run one or more image-conditioned generations."""
+
     args = parse_args()
 
     if torch.cuda.is_available():

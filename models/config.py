@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 
 @dataclass
 class VLMConfig:
+    """Configuration bundle describing the nanoVLM architecture and tokenizer."""
+
     vit_hidden_dim: int = 768
     vit_inter_dim: int = 4 * vit_hidden_dim
     vit_patch_size: int = 16
@@ -56,6 +58,8 @@ class VLMConfig:
 
 @dataclass
 class TrainConfig:
+    """Hyper-parameters controlling training, evaluation, and logging."""
+
     lr_mp: float = 0.00512
     lr_vision_backbone: float = 5e-5 #0.0005 #
     lr_language_backbone: float = 5e-5 #0

@@ -19,6 +19,8 @@ import torch.nn.functional as F
 from safetensors.torch import load_model, save_model
 
 class VisionLanguageModel(nn.Module):
+    """High-level wrapper that fuses the vision encoder and language decoder."""
+
     def __init__(self, cfg: VLMConfig, load_backbone=True):
         super().__init__()
         self.cfg = cfg
@@ -49,6 +51,8 @@ class VisionLanguageModel(nn.Module):
         return updated_token_embd
 
     def _process_images(self, images, device):
+        """Normalize different image container formats into a single batch tensor."""
+
         if isinstance(images, list):
             if images and isinstance(images[0], list):
                 images = [img for sublist in images for img in sublist]
@@ -60,6 +64,8 @@ class VisionLanguageModel(nn.Module):
         return images # Already a tensor
 
     def forward(self, input_ids, images, attention_mask=None, targets=None):
+        """Perform a multimodal forward pass and return logits plus optional loss."""
+
         images_tensor = self._process_images(images, input_ids.device)
         token_embd = self.decoder.token_embedding(input_ids) # [B, T_sequence, D_lm]
 
@@ -81,6 +87,8 @@ class VisionLanguageModel(nn.Module):
 
     @torch.inference_mode()
     def generate(self, input_ids, images, attention_mask=None, max_new_tokens=5, top_k=50, top_p=0.9, temperature=0.5, greedy=False):
+        """Autoregressively decode text given text+image prompts using cached states."""
+
         images_tensor = self._process_images(images, input_ids.device)
         token_embd = self.decoder.token_embedding(input_ids) # [B, T_prompt_text, D_lm]
 

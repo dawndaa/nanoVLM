@@ -5,6 +5,17 @@ import torch.nn.functional as F
 
 # https://github.com/huggingface/transformers/blob/main/src/transformers/models/siglip/modeling_siglip.py#L245
 class ViTPatchEmbeddings(nn.Module):
+    """Split an image into patch embeddings with optional CLS token.
+
+    The module mirrors the ViT patch extraction pipeline:
+    1. a strided convolution slices the image into non-overlapping patches,
+    2. patches are flattened into a token sequence, and
+    3. position embeddings (and optionally a learnable CLS token) are added.
+
+    Args:
+        cfg: Global configuration holding ViT hyper-parameters.
+    """
+
     def __init__(self, cfg):
         super().__init__()
 
@@ -29,8 +40,9 @@ class ViTPatchEmbeddings(nn.Module):
         else:
             self.position_embedding = nn.Parameter(torch.rand(1, self.num_patches, self.embd_dim))
 
-
     def forward(self, x):
+        """Convert a batch of images into an ordered sequence of patch tokens."""
+
         x = self.conv(x)  # extract patches
         x = x.flatten(2)  # flatten the patches into a single dimension
         x = x.transpose(1, 2)  # transpose to (batch_size, num_patches, hidden_dim)
@@ -45,6 +57,8 @@ class ViTPatchEmbeddings(nn.Module):
 # https://github.com/huggingface/transformers/blob/main/src/transformers/models/siglip/modeling_siglip.py#L381
 # https://github.com/karpathy/nanoGPT/blob/master/model.py#L29
 class ViTMultiHeadAttention(nn.Module):
+    """Multi-head self-attention block used by the vision transformer."""
+
     def __init__(self, cfg):
         super().__init__()
 
@@ -68,6 +82,8 @@ class ViTMultiHeadAttention(nn.Module):
             print("Warning: scaled dot product attention not available. Using standard attention in ViT.")
 
     def forward(self, x):
+        """Apply bidirectional self-attention across all visual tokens."""
+
         B, T, C = x.size()
 
         qkv = self.qkv_proj(x)
@@ -78,8 +94,9 @@ class ViTMultiHeadAttention(nn.Module):
         v = v.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)  # (B, n_heads, T, head_dim)
 
         if self.sdpa:
+            # torch SDPA handles softmax + dropout efficiently, but requires non-causal flag for ViT
             y = torch.nn.functional.scaled_dot_product_attention(
-                q, k, v, 
+                q, k, v,
                 attn_mask=None,
                 dropout_p=self.dropout if self.training else 0.0,
                 is_causal=False # ViT attention is bidirectional
@@ -89,9 +106,9 @@ class ViTMultiHeadAttention(nn.Module):
             attn = F.softmax(attn, dim=-1)
             attn = self.attn_dropout(attn)
             y = attn @ v  # (B, n_heads, T, T) x (B, n_heads, T, head_dim) -> (B, n_heads, T, head_dim)
-        
+
         # Transpose back from [B, n_heads, T, head_dim] to [B, T, n_heads * head_dim] and combine all heads to [B, T, C]
-        y = y.transpose(1, 2).contiguous().view(B, T, C)  
+        y = y.transpose(1, 2).contiguous().view(B, T, C)
         y = self.out_proj(y)
         y = self.resid_dropout(y)
 
@@ -99,6 +116,8 @@ class ViTMultiHeadAttention(nn.Module):
 
 # https://github.com/huggingface/transformers/blob/main/src/transformers/models/siglip/modeling_siglip.py#L453
 class ViTMLP(nn.Module):
+    """Feed-forward network that follows the attention block in ViT."""
+
     def __init__(self, cfg):
         super().__init__()
         self.activation_fn = nn.GELU(approximate='tanh')
@@ -107,6 +126,8 @@ class ViTMLP(nn.Module):
         self.dropout = nn.Dropout(cfg.vit_dropout)
 
     def forward(self, x):
+        """Apply the two-layer MLP with GELU activation and dropout."""
+
         x = self.fc1(x)
         x = self.activation_fn(x)
         x = self.fc2(x)
@@ -115,20 +136,26 @@ class ViTMLP(nn.Module):
 
 # https://github.com/karpathy/nanoGPT/blob/master/model.py#L94    
 class ViTBlock(nn.Module):
+    """Full transformer block with pre-norm attention and MLP layers."""
+
     def __init__(self, cfg):
         super().__init__()
         self.ln1 = nn.LayerNorm(cfg.vit_hidden_dim, eps=cfg.vit_ln_eps)
         self.attn = ViTMultiHeadAttention(cfg)
         self.ln2 = nn.LayerNorm(cfg.vit_hidden_dim, eps=cfg.vit_ln_eps)
         self.mlp = ViTMLP(cfg)
-    
+
     def forward(self, x):
+        """Apply pre-norm attention followed by the MLP residual branch."""
+
         x = x + self.attn(self.ln1(x))
         x = x + self.mlp(self.ln2(x))
         return x
     
 
 class ViT(nn.Module):
+    """Vision Transformer encoder that exposes SigLIP-compatible utilities."""
+
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -141,6 +168,8 @@ class ViT(nn.Module):
         self.apply(self._init_weights)
 
     def _init_weights(self, module):
+        """Initialize parameters following the original ViT recipe."""
+
         if isinstance(module, nn.Linear):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
             if module.bias is not None:
@@ -154,7 +183,9 @@ class ViT(nn.Module):
                 torch.nn.init.zeros_(module.bias)
 
     def forward(self, x):
-        x = self.patch_embedding(x) 
+        """Encode an image batch into CLS or grid features depending on config."""
+
+        x = self.patch_embedding(x)
         x = self.dropout(x)
         for block in self.blocks:
             x = block(x)
@@ -170,6 +201,8 @@ class ViT(nn.Module):
     # Load the model from a pretrained HuggingFace model (we don't want to have to train the Vision Backbone from scratch)
     @classmethod
     def from_pretrained(cls, cfg):
+        """Instantiate and populate the ViT with SigLIP weights from the hub."""
+
         from transformers import SiglipVisionConfig
         from huggingface_hub import hf_hub_download
         import safetensors

@@ -349,6 +349,8 @@ class LanguageModelMLP(nn.Module):
 
 # https://github.com/meta-llama/llama3/blob/main/llama/model.py#L222
 class LanguageModelBlock(nn.Module):
+    """Transformer block combining grouped attention and gated MLP."""
+
     def __init__(self, cfg):
         super().__init__()
         self.mlp = LanguageModelMLP(cfg)
@@ -388,6 +390,8 @@ class LanguageModelBlock(nn.Module):
 
 # https://github.com/meta-llama/llama3/blob/main/llama/model.py#L251
 class LanguageModel(nn.Module):
+    """SmolLM2-style decoder-only transformer with rotary embeddings."""
+
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -407,6 +411,8 @@ class LanguageModel(nn.Module):
         self.apply(self._init_weights)
 
     def _init_weights(self, module):
+        """Initialize transformer weights following common LLaMA heuristics."""
+
         if isinstance(module, nn.Linear):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
             if module.bias is not None:

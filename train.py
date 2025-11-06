@@ -47,29 +47,43 @@ import PIL.PngImagePlugin
 PIL.PngImagePlugin.MAX_TEXT_CHUNK = 100 * 1024 * 1024
 
 def seed_worker(worker_id):
+    """Seed dataloader workers so each process draws different random numbers."""
+
     worker_seed = torch.initial_seed() % 2**32
     numpy.random.seed(worker_seed)
     random.seed(worker_seed)
 
 def init_dist():
+    """Initialise torch.distributed for multi-GPU training."""
+
     dist.init_process_group(backend='nccl', timeout=timedelta(minutes=30))
     local_rank = int(os.environ["LOCAL_RANK"])
     torch.cuda.set_device(local_rank)
     # torch.cuda.manual_seed(0)           # seed *this* GPU only
 
 def destroy_dist():
+    """Tear down distributed training utilities."""
+
     dist.destroy_process_group()
 
 def is_dist():
+    """Return True when torch.distributed is available and initialised."""
+
     return dist.is_available() and dist.is_initialized()
 
 def is_master():
+    """Check whether the current process is rank zero."""
+
     return dist.get_rank() == 0 if is_dist() else True
 
 def get_world_size():
+    """Return the total number of participating distributed processes."""
+
     return dist.get_world_size() if is_dist() else 1
 
 def get_rank():
+    """Return this process' distributed rank or zero for single GPU."""
+
     return dist.get_rank() if is_dist() else 0
 
 def dist_gather(obj):
@@ -87,6 +101,8 @@ def dist_gather(obj):
     return result
 
 def dist_mean_scalar(x: float | int) -> float:
+    """Average a scalar across all processes and return the global mean."""
+
     if not (dist.is_available() and dist.is_initialized()):
         return float(x)
 
@@ -96,10 +112,14 @@ def dist_mean_scalar(x: float | int) -> float:
     return t.item()
 
 def wrap_model(model):
+    """Wrap the model with DistributedDataParallel using the local GPU."""
+
     local_rank = int(os.environ["LOCAL_RANK"])
     return DistributedDataParallel(model, device_ids=[local_rank], output_device=local_rank)
 
 def get_run_name(train_cfg, vlm_cfg):
+    """Compose a human-readable run name that captures key hyper-parameters."""
+
     batch_size = f"bs{int(train_cfg.batch_size*get_world_size()*train_cfg.gradient_accumulation_steps)}"
     max_training_steps = f"{train_cfg.max_training_steps}"
     learning_rate = f"lr_vision_{train_cfg.lr_vision_backbone}-language_{train_cfg.lr_language_backbone}-{train_cfg.lr_mp}"
@@ -112,6 +132,8 @@ def get_run_name(train_cfg, vlm_cfg):
     return f"nanoVLM_{vit}_{mp}_{llm}_{num_gpus}_{batch_size}_{max_training_steps}_{learning_rate}_{date}"
 
 def get_dataloaders(train_cfg, vlm_cfg):
+    """Build train/validation dataloaders plus their warm-start iterators."""
+
     print(f"Getting dataloaders from {train_cfg.train_dataset_path}")
     # Create datasets
     image_processor = get_image_processor(vlm_cfg.max_img_size, vlm_cfg.vit_img_size, vlm_cfg.resize_to_max_side_len)
@@ -247,6 +269,8 @@ def get_dataloaders(train_cfg, vlm_cfg):
 # Cosine learning rate schedule with warmup (from Karpathy)
 # https://github.com/karpathy/build-nanogpt/blob/master/train_gpt2.py#L353
 def get_lr(it, max_lr, max_steps):
+    """Cosine decay schedule with linear warmup following Karpathy's nanoGPT recipe."""
+
     min_lr = max_lr * 0.1
     warmup_steps = max_steps * 0.03
     # 1) linear warmup for warmup_iters steps
@@ -262,6 +286,8 @@ def get_lr(it, max_lr, max_steps):
     return min_lr + coeff * (max_lr - min_lr)
 
 def train(train_cfg, vlm_cfg):
+    """Execute the full nanoVLM fine-tuning loop with optional DDP support."""
+
     train_loader, val_loader, iter_train_loader, iter_val_loader = get_dataloaders(train_cfg, vlm_cfg)
 
     if is_dist():
@@ -634,6 +660,8 @@ def train(train_cfg, vlm_cfg):
             run.finish()
 
 def main():
+    """Entry point for CLI training with optional distributed setup."""
+
     global PG_CPU
     parser = argparse.ArgumentParser()
     parser.add_argument('--lr_mp', type=float, help='Learning rate for the mapping network')
